@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p build
+inc=$(python3 -c 'import pyarrow as a;print(a.get_include())')
+lib=$(python3 -c 'import pyarrow as a;print(a.get_library_dirs()[0])')
+flags=(-std=c++20 -Iinclude -isystem "$inc" -pthread -O1 ${SANITIZE_FLAGS:-} -Wall -Wextra -Werror)
+src=(src/core.cpp src/runtime.cpp src/exchange.cpp tests/exchange.cpp)
+libs=("$lib"/libarrow.so.[0-9]* -Wl,-rpath,"$lib" -lz)
+if [[ ${1:-tcp} == rdma ]]; then
+ flags+=(-DWITH_RDMA)
+ src+=(src/verbs.cpp)
+ libs+=(-l:libibverbs.so.1)
+fi
+g++ "${flags[@]}" "${src[@]}" "${libs[@]}" -o build/test-${1:-tcp}
+export LAZARUS_IP=${LAZARUS_IP:-127.0.0.1} LAZARUS_JOB=1834 LAZARUS_PORT=0 LAZARUS_TX_MB=3 LAZARUS_RX_MB=2
+build/test-${1:-tcp}
+testbin=build/test-${1:-tcp}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+"$testbin" map "$tmp/file" &
+pid=$!
+for i in {1..100}; do
+ if [[ -s "$tmp/file" ]]; then break; fi
+ sleep .05
+done
+LAZARUS_TRACE=1 "$testbin" reduce "$tmp/file"
+rm "$tmp/file"
+wait "$pid"

@@ -27,6 +27,15 @@ namespace gluten {
 
 class LocalPartitionWriter : public PartitionWriter {
  public:
+  // Substitute the final sink only. Temporary spill streams remain file-backed.
+  void setFinalOutput(std::shared_ptr<arrow::io::OutputStream> output) {
+    finalOutput_ = std::move(output);
+  }
+
+  const std::string& dataFilePath() const {
+    return dataFile_;
+  }
+
   explicit LocalPartitionWriter(
       uint32_t numPartitions,
       std::unique_ptr<arrow::util::Codec> codec,
@@ -113,6 +122,7 @@ class LocalPartitionWriter : public PartitionWriter {
   arrow::Status populateMetrics(ShuffleWriterMetrics* metrics);
 
   std::shared_ptr<LocalPartitionWriterOptions> options_;
+  std::shared_ptr<arrow::io::OutputStream> finalOutput_;
   std::string dataFile_;
   std::vector<std::string> localDirs_;
 

@@ -25,6 +25,11 @@
 
 #include <arrow/io/memory.h>
 
+#ifdef GLUTEN_LAZARUS
+#include "lazarus/exchange.hpp"
+#include "shuffle/LocalPartitionWriter.h"
+#endif
+
 namespace gluten {
 namespace {
 
@@ -88,6 +93,16 @@ arrow::Status VeloxSortShuffleWriter::stop() {
   writtenBytes_ = 0;
 
   stopped_ = true;
+#ifdef GLUTEN_LAZARUS
+  std::shared_ptr<::lazarus::exchange::RdmaPartitionWriter> rdma;
+  if (::lazarus::enabled()) {
+    if (auto* local = dynamic_cast<LocalPartitionWriter*>(partitionWriter_.get())) {
+      rdma = std::make_shared<::lazarus::exchange::RdmaPartitionWriter>(
+          ::lazarus::runtime(), local->dataFilePath());
+      local->setFinalOutput(rdma);
+    }
+  }
+#endif
   if (offset_ > 0) {
     RETURN_NOT_OK(evictAllPartitions());
   }
@@ -96,6 +111,11 @@ arrow::Status VeloxSortShuffleWriter::stop() {
   pages_.clear();
   pageAddresses_.clear();
   RETURN_NOT_OK(partitionWriter_->stop(&metrics_, writtenBytes_));
+#ifdef GLUTEN_LAZARUS
+  if (rdma) {
+    RETURN_NOT_OK(rdma->commit(metrics_.partitionLengths));
+  }
+#endif
   populateRowBasedChecksums();
   return arrow::Status::OK();
 }

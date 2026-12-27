@@ -633,7 +633,11 @@ arrow::Status LocalPartitionWriter::stop(ShuffleWriterMetrics* metrics, int64_t&
     RETURN_NOT_OK(finishSpill());
     RETURN_NOT_OK(finishMerger());
 
-    ARROW_ASSIGN_OR_RAISE(dataFileOs_, openFile(dataFile_, options_->shuffleFileBufferSize));
+    if (finalOutput_) {
+      dataFileOs_ = std::move(finalOutput_);
+    } else {
+      ARROW_ASSIGN_OR_RAISE(dataFileOs_, openFile(dataFile_, options_->shuffleFileBufferSize));
+    }
 
     int64_t endInFinalFile = 0;
     DLOG(INFO) << "LocalPartitionWriter stopped. Total spills: " << spills_.size();
@@ -667,7 +671,11 @@ arrow::Status LocalPartitionWriter::requestSpill(bool isFinal) {
     std::shared_ptr<arrow::io::OutputStream> os;
     if (isFinal) {
       // If `spill()` is requested after `stop()`, open the final data file for writing.
-      ARROW_ASSIGN_OR_RAISE(dataFileOs_, openFile(dataFile_, options_->shuffleFileBufferSize));
+      if (finalOutput_) {
+        dataFileOs_ = std::move(finalOutput_);
+      } else {
+        ARROW_ASSIGN_OR_RAISE(dataFileOs_, openFile(dataFile_, options_->shuffleFileBufferSize));
+      }
       spillFile = dataFile_;
       os = dataFileOs_;
       useSpillFileAsDataFile_ = true;

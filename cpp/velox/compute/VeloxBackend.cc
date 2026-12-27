@@ -90,6 +90,11 @@ DECLARE_int32(cache_prefetch_min_pct);
 
 using namespace facebook;
 
+#ifdef GLUTEN_LAZARUS
+#include "integrations/velox/velox_allocator.hpp"
+#include "lazarus/runtime.hpp"
+#endif
+
 namespace gluten {
 
 namespace {
@@ -350,6 +355,12 @@ void VeloxBackend::init(
   options.allocatorCapacity = memoryManagerCapacity;
   options.mallocContiguousEnabled = backendConf_->get<bool>(kMallocContiguousEnabled, kMallocContiguousEnabledDefault);
   facebook::velox::memory::initializeMemoryManager(options);
+#ifdef GLUTEN_LAZARUS
+  if (::lazarus::enabled()) {
+    auto pool = facebook::velox::memory::memoryManager()->addLeafPool("LazarusExecutor");
+    ::lazarus::runtime(::lazarus::veloxAllocator(std::move(pool)));
+  }
+#endif
 
   // local cache persistent relies on the cache pool from root memory pool so we need to init this
   // after the memory manager instanced
@@ -534,6 +545,9 @@ void VeloxBackend::tearDown() {
   ioExecutor_.reset();
   ssdCacheExecutor_.reset();
   broadcastHashTableBuildExecutor_.reset();
+#ifdef GLUTEN_LAZARUS
+  ::lazarus::shutdownRuntime();
+#endif
   globalMemoryManager_.reset();
 
   // dump cache stats on exit if enabled

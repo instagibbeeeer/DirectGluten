@@ -38,6 +38,11 @@
 #include <arm_neon.h>
 #endif
 
+#ifdef GLUTEN_LAZARUS
+#include "lazarus/exchange.hpp"
+#include "shuffle/LocalPartitionWriter.h"
+#endif
+
 namespace gluten {
 
 #define VELOX_SHUFFLE_WRITER_LOG_FLAG 0
@@ -355,7 +360,22 @@ arrow::Status VeloxHashShuffleWriter::stop() {
   {
     SCOPED_TIMER(cpuWallTimingList_[CpuWallTimingStop]);
     setSplitState(SplitState::kStop);
+#ifdef GLUTEN_LAZARUS
+    std::shared_ptr<::lazarus::exchange::RdmaPartitionWriter> rdma;
+    if (::lazarus::enabled()) {
+      if (auto* local = dynamic_cast<LocalPartitionWriter*>(partitionWriter_.get())) {
+        rdma = std::make_shared<::lazarus::exchange::RdmaPartitionWriter>(
+            ::lazarus::runtime(), local->dataFilePath());
+        local->setFinalOutput(rdma);
+      }
+    }
+#endif
     RETURN_NOT_OK(partitionWriter_->stop(&metrics_, writtenBytes_));
+#ifdef GLUTEN_LAZARUS
+    if (rdma) {
+      RETURN_NOT_OK(rdma->commit(metrics_.partitionLengths));
+    }
+#endif
     partitionBuffers_.clear();
   }
 

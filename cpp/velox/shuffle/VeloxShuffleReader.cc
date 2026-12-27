@@ -54,6 +54,11 @@
 
 using namespace facebook::velox;
 
+#ifdef GLUTEN_LAZARUS
+#include "integrations/velox/velox_allocator.hpp"
+#include "lazarus/exchange.hpp"
+#endif
+
 namespace gluten {
 
 namespace {
@@ -572,6 +577,14 @@ void VeloxHashShuffleReaderDeserializer::loadNextStream() {
   }
 
   auto in = streamReader_->readNextStream(memoryManager_->defaultArrowMemoryPool());
+#ifdef GLUTEN_LAZARUS
+  if (in && ::lazarus::enabled()) {
+    in = ::lazarus::exchange::resolve(
+        std::move(in),
+        ::lazarus::veloxAllocator(memoryManager_->getLeafMemoryPool()),
+        memoryManager_->defaultArrowMemoryPool());
+  }
+#endif
   if (in == nullptr) {
     reachedEos_ = true;
     return;
@@ -830,6 +843,14 @@ void VeloxSortShuffleReaderDeserializer::loadNextStream() {
   }
 
   auto in = streamReader_->readNextStream(memoryManager_->defaultArrowMemoryPool());
+#ifdef GLUTEN_LAZARUS
+  if (in && ::lazarus::enabled()) {
+    in = ::lazarus::exchange::resolve(
+        std::move(in),
+        ::lazarus::veloxAllocator(memoryManager_->getLeafMemoryPool()),
+        memoryManager_->defaultArrowMemoryPool());
+  }
+#endif
   if (in == nullptr) {
     reachedEos_ = true;
     return;
